@@ -7,10 +7,12 @@ Select File -> New -> Project.. -> Android, Android Project From Existing Code
 Where it says: Root directory, browse to git_basic
 Press Finish
 
-Right click on the new project
-Select Properties (at the bottom of the list)
-Check the highest API level you have (See note below)
-Press Apply and then OK
+Right click on the new project.
+Select Properties (at the bottom of the list).
+In the Properties window, select Android.
+Under Project Build Target,
+check the highest API level you have (See note below).
+Press Apply and then OK.
 
 From the menu, select Project -> Clean...
 Check the Basic project and press OK
