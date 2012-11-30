@@ -16,7 +16,7 @@ The issue can be discussed further here on,[Paulon0n's fork issue](https://githu
 `ENDIF`  
 consists of two independent code blocks. One is executed if the condition is true, and the other is executed if the condition is false. Other commands that define code blocks are FOR/NEXT, DO/UNTIL, WHILE/REPEAT, and SW.BEGIN/SW.END. Each of these, except IF/ELSE, has a corresponding break (e.g., SW.BREAK).
 
-Any of these structures can be nested. BASIC! manages nested structures by putting information in stacks. Each type of structure has its own stack.  For example, a FOR/NEXT loop needs to know the current index value, the index limit, and the step. Because each structure type has its own stack, the stacks operations are very fast. The most common, IF/ELSEIF/ELSE/ENDIF, is the fastest, since each stack entry carries only one number (an object of the Double class.)
+Any of these structures can be nested. BASIC! manages nested structures by putting information in stacks. Each type of structure has its own stack.  For example, a FOR/NEXT loop needs to know the current index value, the index limit, and the step. Because each structure type has its own stack, the stacks operations are very fast. The most common, IF/ELSEIF/ELSE/ENDIF, is the fastest, since each stack entry carries only one number (an object of the Integer class.)
 
 This works very well as long as entry and exit from each block is orderly, meaning block are entered only by a single kind of control statement, and exited in the reverse order from which they were entered -- last-in-first-out stack order.
 
@@ -42,7 +42,7 @@ Every design change is a trade-off.  A fix that affects everybody but helps only
 * Large change - the code change is simple, but the conceptual change is large, which is by definition risky. BASIC! has been getting along just fine for quite a while now, asking its users to use control structures and GOTO appropriately.
 * Incomplete - we have not determined yet how to fix the GOTO problem, even with the single token-stack.
 * Consideration of alternatives. Is there a better way?
-* Possible performance impact - replacing a simple Double in IfElseStack with a Bundle may be expensive. On the other hand, some of the other control stacks are already Bundles.
+* Possible performance impact - replacing a simple Integer in IfElseStack with a Bundle may be expensive. On the other hand, some of the other control stacks are already Bundles.
 
 ### Alternatives
 
