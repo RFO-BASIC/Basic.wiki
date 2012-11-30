@@ -49,5 +49,14 @@ Every design change is a trade-off.  A fix that affects everybody but helps only
 Static structural analysis - a preprocessor/prescanner could find all the block boundaries in the code and record where they are. Each jump (break, if/else boundary, or goto) would check the record to see what boundaries are being crossed. This starts to sound like a compiler. Start-up penalty could be substantial.
 
 Alternate control implementations - the most complex and most fragile structure is the IF/ELSEIF/ELSE/ENDIF tree. Is a nested control structure the only way to manage it? Can an IF tree be managed with a Finite State Machine whose "events" are control structure commands? How did early BASICs (e.g., Atari) handle them?
+*****************
+Atari and other early Basics had single line IF statements:
+ IF <condition> THEN <statement>
+
+All on one line. No ELSE, ELSEIF, ENDIF. No blocks.
+***************** 
 
 Would a Java class for the stack nodes be faster than a Bundle?  (Or is Bundle fast enough and we don't need to worry about it?)
+
+Are we trying to solve a real world problem here? I have only seen a couple of cases of overflowing IF/ELSE stacks. I have seen one or two cases of user function stacks overflows. I have never seen any cases of other control stack overflows. Is this a good case for the application of, "If it ain't broke, don't fix it?"
+
