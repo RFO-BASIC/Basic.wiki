@@ -50,7 +50,8 @@ Static structural analysis - a preprocessor/prescanner could find all the block 
 
 Alternate control implementations - the most complex and most fragile structure is the IF/ELSEIF/ELSE/ENDIF tree. Is a nested control structure the only way to manage it? Can an IF tree be managed with a Finite State Machine whose "events" are control structure commands? How did early BASICs (e.g., Atari) handle them?
 *****************
-Atari and other early Basics had single line IF statements:
+Atari and other early Basics had single line IF statements ...
+
  IF condition THEN statement
 
 All on one line. No ELSE, ELSEIF, ENDIF. No blocks.
