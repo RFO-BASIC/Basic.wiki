@@ -29,6 +29,8 @@ Another way to look at the problem:
 
 When IF/ELSE finishes a block, it scans forward through the text looking for "ELSEIF", "ELSE", or "ENDIF". When SW.BREAK exits a switch, it scans forward looking for "SW.END". It does not look for "ENDIF". One kind of control structure skips over the termination command of other kinds of control structures without executing them. This breaks the block structure. (This comment does not apply to GOTO, because GOTO does not scan. It jumps directly to the labeled line.)
 
+There is a difference between the scan after an IF/ELSE block finishes and the scan after any of the xx.BREAK commands. An IF, ELSEIF, or ELSE sets a flag in the IfElseStack so that the interpreter will skip lines as it reads them. The other control blocks are different - they scan immediately, in the BREAK keyword's execution function.
+
 ### Proposal
 
 @Paulon0n has designed a stack structure that combines all the control stacks into a single stack, referred to as a "token stack".  A partial implementation is available for review and test on @Paulon0n's fork. [Link?]
