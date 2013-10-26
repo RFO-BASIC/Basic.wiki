@@ -1,1 +1,1 @@
-Math Functions
+[Math Functions](https://github.com/RFO-BASIC/Basic/wiki/Math-Functions)
