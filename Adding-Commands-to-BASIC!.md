@@ -1,0 +1,197 @@
+It is not difficult to add a command to the BASIC! interpreter. However, if your command does something useful, it probably uses some resources. Sometimes, managing the resources is more difficult than adding the command.
+
+This presentation will start with simple commands that do not open Android resources. Later it will cover more complex cases.
+
+[TODO: Insert description of how BASIC! starts. Basic starts either the Editor or the interpreter. The Editor can run a program by starting the interpreter.]
+
+[TODO: Insert description of how the BASIC! program is loaded into the Basic.lines ArrayList and the Run Activity is launched. Run starts the interpreter Thread, which first runs PreScan() and then RunLoop(). For each line of the program, RunLoop() extracts a command keyword and invokes a Run method that executes the command.]
+
+[Summary: The Run Activity is both the framework that provides context for the interpreter and the Console by which the interpreter communicates to the user. The Run Activity creates a separate thread for the interpreter. That is, it creates an instance (theBackground) of an inner class (Background) that extends Thread, then invokes the Thread.start() method to start the interpreter running.]
+
+### A caution
+
+There are several forum discussions (TODO: provide links) about when and whether to add commands. Please remember: commands are not free. Every command costs something.
+
+* Speed: The command list search is linear. Adding commands makes the average search time longer.
+* Bloat: The code for each command makes BASIC! bigger, both the installable APK and the installed footprint.
+* Manual: De Re BASIC! gets bigger, too. Since we still do not have a "start-up guide", a new user is faced with a 170-page book.
+* Complexity: Again, consider the new user, trying to learn all of those commands. Consider also that it is difficult to use variables that start with keywords. Your new command may break somebody's code.
+
+If, in spite of the cost, you still want to add a command, read on.
+
+### Let's get started
+
+To add even the simplest command to BASIC!, you must do these four things:
+
+1. Define a command keyword
+2. Make the keyword available to the code formatter
+3. Code a way for the interpreter to associate the keyword with a command execution function
+4. Write the command execution function
+
+### The traditional way
+
+This approach is "manual", in the sense that you must do all the bookkeeping yourself. In a later section, I will describe a more "automatic" approach that uses Java function objects.
+
+In Paul's original design:
+
+1. Each keyword is defined as a String constant with an associated int constant. The interpreter uses the String constant to find command keywords in the program text.
+2. The String constant is also used by the Format class to identify command keywords in the Editor text.
+3. The int constant is used in a gigantic switch in the StatementExecuter() method invoked by RunLoop() to select and run ...
+4. ... an execution function for the command corresponding to the keyword.
+
+Most keywords are defined in the top-level keyword array:
+````
+public static final String BasicKeyWords[] = {
+   "rem", "dim", "let", ...
+}
+````
+Notice that all of the keywords are lower-case. The PreScan() forces all unquoted program text to lower-case to make keyword matching faster.
+
+The int constants are defined individually:
+````
+private static final int BKWrem  = 0;
+private static final int BKWdim  = 1;
+private static final int BKWlet  = 2;
+````
+Cases in the switch statement take the form:
+````
+case BKWlet:
+  if (!executeLET()) { SyntaxError(); return false; }
+  break;
+````
+
+[TODO: naming conventions for command keywords, BKW constants, and command function names. For now: it's pretty simple, folks, just copy what you see. But please do be careful with command names: **keywords are forever**. Once released they become canon.]
+
+Note: the `BasicKeyWords[]` array, the int constants, and the execution functions are all members of the Run class, not the Background class. `StatementExecuter()` and its grand switch are in Background. Since Background is an inner class of Run, it has access to Run's members.
+
+The the keyword search order is dictated by the order of the strings in the `BasicKeyWords[]` array. The int constants also have a natural numerical order. By convention, the array and the int constants are kept in the same order. Where keywords have been removed, there is both a blank String and a dummy int. The int constant could be used as in index into the String array. It is not currently used that way, but the design allows it. Please make every effort to honor this convention.
+
+For example, one line of the BasicKeyWords[] initializer reads:
+
+    "sql.", " ", "gr.", "pause",
+
+The corresponding section of keyword definitions is:
+
+    private static final int BKWsql = 31;
+    private static final int BKWnull32 = 32;
+    private static final int BKWgr = 33;
+    private static final int BKWpause = 34;
+
+If you want to add a single command that is not related to any other command, this would be a good place to put it. However, if your new command is related to an existing command, you may wish to make a hole for it by moving another existing command and assigning it a new int constant value.
+
+If you want to add a group of related commands, you must decide where you want to put it. You have several options:
+
+* Look for a group of adjacent null keywords large enough to accommodate the group.
+* Move existing commands to make a space large enough for the group.
+* Put your group at the end of the command list.
+* Consider handling your command group with a nested command list.
+
+The last option is preferred. It is more work to set up, but it lets BASIC! run a little faster.
+
+### Nested command groups - the traditional way
+
+The BASIC! command set is actually built in a hierarchical structure. The parser attempts to match the beginning of the command line to each keyword found in the BasicKeyWords[] array. Most of the keywords in the array are complete commands, like "print" or "text.open". Some of them are only partial commands.
+
+Look again at the sample line of BasicKeyWords[] elements:
+
+    "sql.", " ", "gr.", "pause",
+
+Two of them are partial commands: "sql." and "gr.". Each of these is the entry point into a nested command group.
+
+The switch in `StatementExecuter()` uses a keyword constant to invoke a command execution function for a keyword. The keyword constant for the "gr." prefix is `BKWgr`. Looking at the switch:
+````
+case BKWgr:
+  if (!executeGR()) { SyntaxError(); return false; }
+````
+However, `executeGR()` is not a command execution function. It is the next layer in the hierarchical command keyword parsing process. It looks at the next section of the command line, after the "gr.", and attempts to match it to another keyword list. If no GR command is found, it returns a syntax error -- a program line that starts with "gr." must contain a valid GR command.
+
+It looks just like the top-level keyword processing. At the top level, `StatementExecuter()` calls `GetKeyWord()` to search the `BasicKeyWords[]` array, then executes a switch to invoke a command execution function. At this level, `executeGR()` calls `GetGRKeyWord()` to search the `GR_KW[]` array, then executes a switch on the keyword constant value to invoke the command execution function for a specific graphics command.
+
+The `GR_KW[]` keyword String array and the int keyword constants, all prefixed with "gr_", are defined with the other graphics variables in the "Graphics Declarations" section.[*] Note that `GR_KW[]` is declared `public static final` -- the keywords are constants that must be accessible from Format.java. More on that later.
+
+[*]Almost all of the "global" variables are defined at the top of Run.java. (Note: BASIC! is written in an object-oriented language but with a procedural mind-set. It sometimes make more sense to talk about it in procedural terms than OOP terms. The Run member fields provide context and state for the interpreter. Far too many of them are public static fields -- class variables -- making them accessible to other classes, including other instances of BASIC!, so more-or-less "global".) These variables are usually collected by command or by command group. So, for example, there is a section labeled "Graphics Declarations".[]
+
+You must implement the same four parts as for top-level commands:
+
+1. Define a command keyword - for a group you must define a new keyword String array, like `GR_KW[]`.
+2. Make the keyword available to the code formatter - when you define a new keyword array, you must add code to Format.java so the formatter can identify the keywords. See below, "**The formatter**".
+3. Code a way for the interpreter to associate the keyword with a command execution function - this is the group execution function, like `executeGR()`, that searches the keyword String array and switches on the keyword constant value to run the command.
+4. Write the command execution function - for a group you write multiple functions. The group execution function invokes a separate command execution function for each command in the group.
+
+Another interesting feature of `executeGR()` is that it performs an error check that is common to all graphics commands. You can't run any graphics command until you have run GR.Open. `executeGR()` verifies that you have done things in the right order. This is another benefit of processing command groups separately from the other commands.
+
+You can study the code and duplicate it for your own command group, if that's what you want to do. Some time ago I introduced an alternative approach using Java function objects (functors). I recommend this approach for any new command groups you want to add. It is described below, see "**Nested command groups - the Java way**".
+
+### The formatter
+
+The formatter is a separate Activity launched from the Editor. Its code is in the file Format.java. The method `StartOfLineKW()` must have access to all of the keyword String values. It already knows about `BasicKeyWords[]`, so when you add a top-level command keyword, you don't have to do anything to the formatter.
+
+For a new command group, you must define a new keyword array, and you must inform `StartOfLineKw()` in Format.java. Inside that method, there is a block that starts with `if (kw.endsWith("."))`. A command group prefix must always end with ".". Inside the block, there is a sub-block for each group's keyword array. For example, for `GR_KW[]`, you find:
+````
+else if (kw.equals("gr."))
+  actualLine = ExpandedKeyWord(Run.GR_KW, lcLine, actualLine, start);
+````
+Copy these two lines, substituting your command prefix and your keyword array. Order is not important, but it is polite to try to keep the groups in the same order in both Run.java and Format.java.
+
+### Nested command groups - the Java way
+
+The traditional, procedurally-oriented, approach to mapping keyword strings to int keyword constants requires you, the programmer, to keep track of the constant values. If you wanted to insert a command between two others, you would have to renumber all of the following commands -- in practice, that means you never insert commands. Even shuffling a few commands to make room for a group requires reassigning constant values. You don't really care what the values are, so you would prefer to have the compiler do the tracking.
+
+One way to do this in Java is to build a table that associates keyword String constants with function objects. Near the top of the Run class, you can find an nested static class called `Command`; right below it is the method `executeCommand(Command[], String)`.
+
+For a command group, you create a table that maps keyword strings to `Command` objects. Each `Command` object has a `run()` method. When you create the table, you populate it with anonymous `Command` objects whose `run()` methods execute your command execution functions. The `executeCommand()` method searches your table; if it matches the command line to one of your keywords, it runs the corresponding `Command.run()` method.
+
+Sounds awful, right? It's not. I am gradually switching existing command groups to use this approach, and I recently created a new group for the "FILE." commands. You can use the "FILE." command group as an example you can copy for your own command groups.
+
+Up in the variable definitions, there is a "File commands" section:
+````
+public static final String file_KW[] = {
+  "delete", "size", "dir", "mkdir",
+  "rename", "root", "exists", "type"
+};
+private final Command[] file_cmd = new Command[] {
+  new Command("delete") { public boolean run() { return executeDELETE(); } },
+  new Command("size")   { public boolean run() { return executeFILE_SIZE(); } },
+  // etc. ...
+  new Command("type")   { public boolean run() { return executeFILE_TYPE(); } }
+};
+````
+The first thing to notice is that you still have to declare a keyword array. This is solely for use by the formatter. It is redundant, and at some point in the future we will remove all of the keyword arrays, instead generating them on-demand from the `Command[]` tables.
+
+The second thing to notice is that the command keywords are arguments to the `new Command(String)`.
+
+The third thing is that there are no int keyword constants. Mission accomplished. The command execution function is mapped directly to the keyword String, inside the `Command` object.
+
+You still have to find and run the "file." group execution function. Remember that "file." is still in `BasicKeyWords[]` -- I haven't converted that to a functor table (yet!). So there is a keyword constant for it, used in `StatementExecuter()`:
+````
+private static final int BKWfile = 30;
+...
+case BKWfile:
+  if (!executeFILE()) { SyntaxError(); return false; }
+````
+And `executeFILE()` looks like this:
+````
+private boolean executeFILE() {
+  return executeCommand(file_cmd, "File");
+}
+````
+That's it -- that's the whole thing. Compare it to `executeGR()`, described above. Once the `Command[]` table is defined, all of the work to use it is encapsulated in `executeCommand()`.
+
+One more time, here are your four steps:
+
+1. Define a command keyword - in the `Command[]` table entries, like `file_cmd`.
+2. Make the keyword available to the code formatter - in a keyword array, like `file_KW[]` (and this will be removed some day)
+3. Code a way for the interpreter to associate the keyword with a command execution function - this is the group execution function, like `executeFILE()`, that passes the `Command` table to `executeCommand()`.
+4. Write the command execution function - for a group you write multiple functions. The group execution function invokes a separate command execution function for each command in the group.
+
+### Command execution functions
+Now you have all of the code in place to invoke your command execution function when the parser finds your command keyword. The next topic is how to write a command execution function. This is a Run member method that parses the command line to read command parameters, then operates on the parameters, the BASIC! state, and the Android system in some way that defines the functionality of the command.
+
+This is a complex topic. The Run class defines a number of helper methods to make command line management easier. "Global" resources must be managed carefully: initialized properly, prevented from interfering with other commands, and released when your program completes -- or if BASIC! crashes. And all of this is TODO: and TBD, pending whenever I can get to it.
+
+For now I will make only one really crucial comment: be very careful with `isNext(char)`. It has a side-effect -- it advances the global `LineIndex` -- but *only* if it returns `true`. If the next command line character does not match the target (the argument), the method returns `false` and does *not* consume the character. It is surprisingly powerful, and there are lots of examples of how to use it correctly.
+
+[TODO: continue with the "Command execution functions" section]<br>
+[TODO: describe appropriate handling of BASIC! and system resources]<br>
+[TODO: describe using an Intent to launch an Activity that is another part of BASIC!, like GR, Web, or CameraView]<br>
+[TODO: break this up into several hyperlinked pages]
