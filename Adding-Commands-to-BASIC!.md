@@ -1,3 +1,16 @@
+### Table of Contents
+
+[Introduction](#introduction)<br>
+[A word of caution](#a-word-of-caution)<br>
+[Let's get started](#lets-get-started)<br>
+[The traditional way](#the-traditional-way)<br>
+[Nested command groups - the traditional way](#nested-command-groups---the-traditional-way)<br>
+[The formatter](the-formatter)<br>
+[Nested command groups - the Java way](#nested-command-groups---the-java-way)<br>
+[Command execution functions](#command-execution-functions---overview)<br>
+
+### Introduction
+
 It is not difficult to add a command to the BASIC! interpreter. However, if your command does something useful, it probably uses some resources. Sometimes, managing the resources is more difficult than adding the command.
 
 This presentation will start with simple commands that do not open Android resources. Later it will cover more complex cases.
@@ -8,7 +21,7 @@ This presentation will start with simple commands that do not open Android resou
 
 [Summary: The Run Activity is both the framework that provides context for the interpreter and the Console by which the interpreter communicates to the user. The Run Activity creates a separate thread for the interpreter. That is, it creates an instance (theBackground) of an inner class (Background) that extends Thread, then invokes the Thread.start() method to start the interpreter running.]
 
-### A caution
+### A word of caution
 
 There are several forum discussions (TODO: provide links) about when and whether to add commands. Please remember: commands are not free. Every command costs something.
 
@@ -36,7 +49,7 @@ In Paul's original design:
 
 1. Each keyword is defined as a String constant with an associated int constant. The interpreter uses the String constant to find command keywords in the program text.
 2. The String constant is also used by the Format class to identify command keywords in the Editor text.
-3. The int constant is used in a gigantic switch in the StatementExecuter() method invoked by RunLoop() to select and run ...
+3. The int constant is used in a gigantic switch in the `StatementExecuter()` method invoked by `RunLoop()` to select and run ...
 4. ... an execution function for the command corresponding to the keyword.
 
 Most keywords are defined in the top-level keyword array:
@@ -184,10 +197,30 @@ One more time, here are your four steps:
 3. Code a way for the interpreter to associate the keyword with a command execution function - this is the group execution function, like `executeFILE()`, that passes the `Command` table to `executeCommand()`.
 4. Write the command execution function - for a group you write multiple functions. The group execution function invokes a separate command execution function for each command in the group.
 
-### Command execution functions
+### Command execution functions - Overview
+
 Now you have all of the code in place to invoke your command execution function when the parser finds your command keyword. The next topic is how to write a command execution function. This is a Run member method that parses the command line to read command parameters, then operates on the parameters, the BASIC! state, and the Android system in some way that defines the functionality of the command.
 
-This is a complex topic. The Run class defines a number of helper methods to make command line management easier. "Global" resources must be managed carefully: initialized properly, prevented from interfering with other commands, and released when your program completes -- or if BASIC! crashes. And all of this is TODO: and TBD, pending whenever I can get to it.
+This is a complex topic. The Run class defines a number of helper methods to make command line management easier. "Global" resources must be managed carefully: initialized properly, prevented from interfering with other commands, and released when your program completes -- or if BASIC! crashes.
+
+Command execution functions are as different as the commands they implement, but they are all variations on a simple theme:
+
+1. All command execution functions are private methods of the Run class that return a boolean value.
+2. A few have parameters, but most have none. There are no rules governing use of method parameters[*].
+3. Almost all parse the program line for command parameters (not the same as the method parameters).
+4. All "do something", whatever the BASIC! command is supposed to do.
+
+[*]Typically, a parameter is used when two or more keywords perform very similar functions. The `StatementExecuter()` switch calls the same command execution function with different argument values to differentiate the commands. For example, both SU and SYSTEM invoke `executeSU(boolean)`, but for SU the argument is `true` and for SYSTEM it is `false`.[]
+
+### Return value (error management)
+
+### Parsing the command line (parameter management)
+
+### Command execution (state and resource management)
+
+***
+
+This is a Work In Progress, what remains is TODO and TBD, pending whenever I can get to it.
 
 For now I will make only one really crucial comment: be very careful with `isNext(char)`. It has a side-effect -- it advances the global `LineIndex` -- but *only* if it returns `true`. If the next command line character does not match the target (the argument), the method returns `false` and does *not* consume the character. It is surprisingly powerful, and there are lots of examples of how to use it correctly.
 
