@@ -7,7 +7,8 @@
 [Nested command groups - the traditional way](#nested-command-groups---the-traditional-way)<br>
 [The formatter](the-formatter)<br>
 [Nested command groups - the Java way](#nested-command-groups---the-java-way)<br>
-[Command execution functions](#command-execution-functions---overview)<br>
+[Command execution functions - Overview](#command-execution-functions---overview)<br>
+[Return value (error management)](#return-value-error-management)<br>
 
 ### Introduction
 
@@ -213,6 +214,32 @@ Command execution functions are as different as the commands they implement, but
 [*]Typically, a parameter is used when two or more keywords perform very similar functions. The `StatementExecuter()` switch calls the same command execution function with different argument values to differentiate the commands. For example, both SU and SYSTEM invoke `executeSU(boolean)`, but for SU the argument is `true` and for SYSTEM it is `false`.[]
 
 ### Return value (error management)
+
+Every command execution function returns a boolean value:
+* `true` means the command interpreter should continue to the next statement.
+* `false` indicates an error condition that will normally stop the command interpreter.
+
+A `true` return value does not necessarily mean there was no error. Some errors are reported to the program so the program can decide what to do. For example, most functions that can get a "File Not Found" exception report the condition in a variable and then return `true`.
+
+A `false` return value does not necessarily stop the program. An `OnError:` trap may be able to clear the error condition and allow the interpreter to continue running.
+
+If the command execution function returns `false`, the error condition *must* be reported by a call to one of the `RunTimeError()` methods. This sets the "global" SyntaxError flag and sets up the error message to be displayed on the Console when the program exits. It also sets up the pointers the Editor will use to highlight the error in the program text. The required call is usually made in one of three ways:
+
+* The command execution function calls one of the `RunTimeError()` methods. `RunTimeError(String...)` takes a String or String array that becomes the first part of the error message. `RunTimeError(Exception)` gets a String from the Exception.
+* The command execution function calls `SyntaxError()`. This method calls `RunTimeError(String...)` with the generic message string "Syntax Error".
+* The command execution function does nothing; it simply returns `false`. Then `StatementExecuter()` calls `SyntaxError()`.
+
+If you pass a String array to `RunTimeError(String...)`, the entire array will be displayed on the Console. However, only the first element (the first line of the error message) will be reported by BASIC!'s GETERROR$() function.
+
+The `SyntaxError()` method may be called more than once. It will not repeat the "Syntax Error" message.
+
+As a convenience, the `RunTimeError()` methods return `false`. It is a common idiom in the command execution functions to use this one-line shorthand form:
+
+    if (error) { return RunTimeError("message"); }
+
+After reading any parameters from the program line, your command execution function should invoke the `checkEOL()` method. If there is anything on the program line after the last parameter, this method returns `false`, indicating a syntax error. There are still a few command execution functions that do not do this; in almost every case the `checkEOL()` call should be added.
+
+Whenever possible, it is recommended that you do all syntax error checks before doing any parameter validity checks. You should not change the state of the BASIC! program or the Android device before all error conditions have been checked. (You may see state changes in some error cases in existing code. The assumption may be that such changes are irrelevant because the program is going to exit. This is Bad Form and should be avoided whenever possible. You almost never know when an enterprising programmer is going to find a way to trap your error, allowing the program to continue to run.)
 
 ### Parsing the command line (parameter management)
 
