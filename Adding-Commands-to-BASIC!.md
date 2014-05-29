@@ -9,6 +9,8 @@
 [Nested command groups - the Java way](#nested-command-groups---the-java-way)<br>
 [Command execution functions - Overview](#command-execution-functions---overview)<br>
 [Return value (error management)](#return-value-error-management)<br>
+[Parsing the command line (parameter management)](#parsing-the-command-line-parameter-management)<br>
+[Command execution (state and resource management)](#command-execution-state-and-resource-management)<br>
 
 ### Introduction
 
@@ -242,6 +244,57 @@ After reading any parameters from the program line, your command execution funct
 Whenever possible, it is recommended that you do all syntax error checks before doing any parameter validity checks. You should not change the state of the BASIC! program or the Android device before all error conditions have been checked. (You may see state changes in some error cases in existing code. The assumption may be that such changes are irrelevant because the program is going to exit. This is Bad Form and should be avoided whenever possible. You almost never know when an enterprising programmer is going to find a way to trap your error, allowing the program to continue to run.)
 
 ### Parsing the command line (parameter management)
+
+[TODO: when there is a section describing `lines`, `ExecutingLineIndex`, `ExecutingLineBuffer`, and `LineIndex`, link to it, and modify this section accordingly.]
+
+SUMMARY:
+* `lines` in an ArrayList that contains all of the text of the BASIC! program.
+* `ExecutingLineIndex` is an index into `lines` that specifies which line the interpreter is running. 
+* `ExecutingLineBuffer` is a copy of `lines[ExecutingLineIndex]`; all parsing takes place in this copy.
+* `LineIndex` is an index into `ExecutingLineBuffer` that specifies where on the line the parser is looking.
+
+`lines` is "global"; it is a public static member of the Basic class. The others are private fields of Run.
+
+The process of parsing the command line consists of examining the text in `ExecutingLineBuffer`, using `LineIndex` to keep track of where you are. Some command execution functions manipulate these variables directly, but the code is usually cleaner if you use helper methods. Parsing is too complex to have helpers for every possible operation, but there are methods to help with the most common operations.
+
+Every line of a BASIC! program starts with a command; either the beginning of the line is a command keyword or the line is an implicit LET command. The `StatementExecuter()` switch starts the appropriate command execution function with `LineIndex` pointing to the character after the end of the keyword.
+
+Every command keyword is followed by zero or more command arguments. First the command execution function finds the required arguments, then it may look for optional arguments, then, usually, it checks for end-of-line. Every line ends with a DOS-style newline (CR/LF); this condition is enforced by the program loader when it puts the program text in the `Basic.lines` ArrayList.
+
+Every command argument is an expression. An expression is a constant, a variable, or some combination of either or both along with operators. The command execution function looks for arguments by calling an expression parser. After the expression is complete, the parser returns with `LineIndex` pointing to the character after the end of the expression. The command execution function immediately looks for a separator or terminator. It does *not* look for another argument (expression) without first finding a separator.
+
+Please be sure you understand that. First, you look for an argument, then you verify that there is a separator or terminator after the argument. The separator or terminator is *not* part of the expression.
+
+Command arguments (expressions) are almost always separated by commas. Arguments of PRINT and PRINT-like commands (for example, BYTE.WRITE.BUFFER) may be separated by semicolons, but semicolons may also be terminators.
+
+Terminators are harder to describe than separators, because you always have to know what the terminator is terminating. Actually, the "terminator" tells your command execution function what to do next. There are several different kinds of terminators:
+* EOL: always terminates the command line. There is nothing after an EOL. Parsing is complete. The command execution function verifies that the command syntax allows EOL at that point, and goes on to do what the command is supposed to do.
+* Semicolon: only allowed in PRINT-like commands. A semicolon tells the command execution function to look for another argument. If there is another argument, the semicolon is a separator. If not, it terminates the line and the command.
+* Keyword: only allowed in certain commands, such as IF and FOR. If an expression is followed by a keyword, it gives the command execution function specific instructions. STEP tells FOR that to expect an optional argument. THEN tells IF to recursively invoke the command interpreter.
+* Right parenthesis: terminates a list opened by a left parenthesis. Usually, the list consists of the arguments of a function call.
+* Right bracket: terminates a list opened by a left bracket. Usually, the list specifies the index or indices of an array element.
+* [TODO: is this list complete?]
+
+Comment-markers ('%' and '!') and line-continuation operators ('~') are not seen in command execution functions.
+
+There are two different kinds of expressions: those that evaluate to a number (a numeric expression) and those that evaluate to a string (a string expression). Usually a command knows the type of each parameter, so it knows what kind of expression to look for. Some commands do not know. When PRINT starts parsing an expression, it can't tell if it is working on a numeric or string expression. It starts by calling the numeric expression parser, `evalNumericExpression()`. If that fails, it calls the string expression parser, `evalStringExpression()`.
+
+PRINT can check both types of expression because `evalNumericExpression()` does not advance `LineIndex` unless it successfully evaluates a complete numeric expression. This is common among methods that examine the programline. They typically advance `LineIndex` only if they find what they are looking for. As a programmer of command execution functions, you must always be aware when you call a parsing function what that function does to `LineIndex`.
+
+There are two levels of parsing help. Low-level functions examine or operate directly on characters in the line buffer. High-level functions operate on command parameters or groups of parameters, using low-level functions to do their work. There are very few high-level functions and they are rarely used -- this an area of BASIC! that needs some thought and planning.
+
+Low-level helpers:
+* `isEOL()`: `false` if `LineIndex` is out of bounds, or if it points to a newline, else `true`.
+* `checkEOL()`: `true` if `isEOL()` returns true; otherwise posts a runtime-error and returns `false`.
+* `isNext(char)`: `true` if there is another character on the line and it matches the expected character; bounds-checks `LineIndex`, and advances `LineIndex` only when returning `true`. This little method is surprisingly powerful, and because of its side-effects it can be tricky to use. Use it carefully, but do use it!
+* `evalStringExpression()`: not a helper, but the actual string expression parser. Usually, this should *not* be called directly. It leaves its result in the "global" String object `StringConstant`.
+* `getStringArg()`: a thin wrapper around `evalStringExpression()` that verifies that the string expression is not also a logical expression -- a logical expression is a numeric type, not a string type. It also checks if the result is `null` -- this was put in to catch a serious bug that (probably!) no longer exists. You should almost always use this method instead of invoking `evalStringExpression()` directly. Otherwise the tendency is to forget to check `SEisLE`.
+* `evalNumericExpression()`: not a helper, but the actual numeric expression parser. There is no harm in calling this directly. It leaves its result in the "global" Double object `EvalNumericExpressionValue`.
+* `getArgAsNum()`: a wrapper around `evalNumericExpression()` written specifically for the BASIC! `TIME()` function. You probably won't ever use it, but I include it here as an example of what can be done.
+
+You may have noticed that I did not include `getVar()` or any of its derivatives, even though some command execution functions call them directly. This is usually to solve some very special parsing problem, usually involving arrays. The variable parsing code is a big subject that deserves a write-up of its own. I don't know at this point which will be first: will I write that document or change how arrays are implemented? Meanwhile, feel free to study the family of `getVar()` routines. Be aware that they are a work in progress, and they are fragile. Use them or extend them as you like. Even better, find a better implementation than what I have done so far. But if you touch them, test, test, test!!!
+
+[TODO: terrible place to break, but I am time-constrained.]
 
 ### Command execution (state and resource management)
 
