@@ -18,6 +18,8 @@ It is not difficult to add a command to the BASIC! interpreter. However, if your
 
 This presentation will start with simple commands that do not open Android resources. Later it will cover more complex cases.
 
+[TODO: This presentation describes how to add a command. It does not (yet!) describe how to add a built-in function.]
+
 [TODO: Insert description of how BASIC! starts. Basic starts either the Editor or the interpreter. The Editor can run a program by starting the interpreter.]
 
 [TODO: Insert description of how the BASIC! program is loaded into the Basic.lines ArrayList and the Run Activity is launched. Run starts the interpreter Thread, which first runs PreScan() and then RunLoop(). For each line of the program, RunLoop() extracts a command keyword and invokes a Run method that executes the command.]
@@ -243,6 +245,8 @@ After reading any parameters from the program line, your command execution funct
 
 Whenever possible, it is recommended that you do all syntax error checks before doing any parameter validity checks. You should not change the state of the BASIC! program or the Android device before all error conditions have been checked. (You may see state changes in some error cases in existing code. The assumption may be that such changes are irrelevant because the program is going to exit. This is Bad Form and should be avoided whenever possible. You almost never know when an enterprising programmer is going to find a way to trap your error, allowing the program to continue to run.)
 
+All command execution functions return a boolean that has meaning to the interpreter, not to the program it is interpreting. If a command execution function must return a result, it does so by placing a value into a variable given as one of its arguments.
+
 ### Parsing the command line (parameter management)
 
 [TODO: when there is a section describing `lines`, `ExecutingLineIndex`, `ExecutingLineBuffer`, and `LineIndex`, link to it, and modify this section accordingly.]
@@ -257,44 +261,139 @@ SUMMARY:
 
 The process of parsing the command line consists of examining the text in `ExecutingLineBuffer`, using `LineIndex` to keep track of where you are. Some command execution functions manipulate these variables directly, but the code is usually cleaner if you use helper methods. Parsing is too complex to have helpers for every possible operation, but there are methods to help with the most common operations.
 
-Every line of a BASIC! program starts with a command; either the beginning of the line is a command keyword or the line is an implicit LET command. The `StatementExecuter()` switch starts the appropriate command execution function with `LineIndex` pointing to the character after the end of the keyword.
+Every line of a BASIC! program that is not a label starts with a command; either the beginning of the line is a command keyword or the line is an implicit LET command. The `StatementExecuter()` switch starts the appropriate command execution function with `LineIndex` pointing to the character after the end of the keyword.
 
-Every command keyword is followed by zero or more command arguments. First the command execution function finds the required arguments, then it may look for optional arguments, then, usually, it checks for end-of-line. Every line ends with a DOS-style newline (CR/LF); this condition is enforced by the program loader when it puts the program text in the `Basic.lines` ArrayList.
+Every command keyword is followed by zero or more command arguments. After a command execution function has parsed all of its arguments, it should usually check for end-of-line. Every line ends with a DOS-style newline (CR/LF); this condition is enforced by the program loader when it puts the program text in the `Basic.lines` ArrayList.
 
-Every command argument is an expression. An expression is a constant, a variable, or some combination of either or both along with operators. The command execution function looks for arguments by calling an expression parser. After the expression is complete, the parser returns with `LineIndex` pointing to the character after the end of the expression. The command execution function immediately looks for a separator or terminator. It does *not* look for another argument (expression) without first finding a separator.
+Each command execution function dictates the number and format of its own arguments. There are few absolute rules governing the type or order of the arguments, when an argument is required or optional or positional, or anything else. However, it is good to try to conform to the style of existing commands, where such style is perceivable. The more consistent the language is, the easier it will be for programmers to learn and remember it.
+
+A few commands, such as some of the SQL operations, have specialized format requirements for its arguments, parsed and enforced by the command execution function. However, almost every command argument is either a variable or an expression. An expression is a constant, a variable[*], or some combination of either or both along with operators. An expression is processed to yield a value, either a number or a string.
+
+[*]An argument that looks like a variable may in fact be an expression. If the command execution function expects an expression, it invokes an expression parser. The parser finds the variable and returns its value.[]
+
+An expression is normally used for input: it provides a value to a command use in an operation. A variable is normally used for output: it provides the command with a place to put the result of an operation.
+
+The command execution function looks for arguments by calling a variable parser or an expression parser. When variable or expression parsing is complete, the parser returns with `LineIndex` pointing to the character after the end of the variable or expression. The command execution function immediately looks for a separator or terminator. It does *not* look for another argument without first finding a separator.
 
 Please be sure you understand that. First, you look for an argument, then you verify that there is a separator or terminator after the argument. The separator or terminator is *not* part of the expression.
 
-Command arguments (expressions) are almost always separated by commas. Arguments of PRINT and PRINT-like commands (for example, BYTE.WRITE.BUFFER) may be separated by semicolons, but semicolons may also be terminators.
+Command arguments are almost always separated by commas. Arguments of PRINT and PRINT-like commands (for example, BYTE.WRITE.BUFFER) may be separated by semicolons, but semicolons may also be terminators.
 
 Terminators are harder to describe than separators, because you always have to know what the terminator is terminating. Actually, the "terminator" tells your command execution function what to do next. There are several different kinds of terminators:
 * EOL: always terminates the command line. There is nothing after an EOL. Parsing is complete. The command execution function verifies that the command syntax allows EOL at that point, and goes on to do what the command is supposed to do.
 * Semicolon: only allowed in PRINT-like commands. A semicolon tells the command execution function to look for another argument. If there is another argument, the semicolon is a separator. If not, it terminates the line and the command.
-* Keyword: only allowed in certain commands, such as IF and FOR. If an expression is followed by a keyword, it gives the command execution function specific instructions. STEP tells FOR that to expect an optional argument. THEN tells IF to recursively invoke the command interpreter.
+* Keyword: only allowed in certain commands, such as IF and FOR. If an argument is followed by a keyword, the keyword gives the command execution function specific instructions. STEP tells FOR that to expect an optional argument. THEN tells IF to recursively invoke the command interpreter.
 * Right parenthesis: terminates a list opened by a left parenthesis. Usually, the list consists of the arguments of a function call.
 * Right bracket: terminates a list opened by a left bracket. Usually, the list specifies the index or indices of an array element.
 * [TODO: is this list complete?]
 
 Comment-markers ('%' and '!') and line-continuation operators ('~') are not seen in command execution functions.
 
+There are two levels of parsing help. Low-level functions examine or operate directly on characters in the line buffer. High-level functions operate on command parameters or groups of parameters, using low-level functions to do their work.
+
+### Command line parsing: variables
+
+Originally, almost all variable parsing was done by a single function called `getVar()`. While this simplified argument parsing, it imposed restrictions that made some operations impossible. Now there is a whole family of primitive functions derived from the original `getVar()`.
+
+The "top-half" methods `parseVar()`, `searchVar()`, and `getVarAndType()` find a variable on the command line and search the variable list, setting "globals" to indicate what they found. They do not create a new variable or return the value of an old one. The "bottom-half" methods `getVarValue()`, `createNewVar()`, and `createNewScalar()` can create a new variable or return the value of an old one[*] (including the value of an array element, by calling `GetArrayValue()`).
+
+[*]These methods do not really return the value of a variable. They set "globals" that caller can use to locate the variable and write or read its value.[TODO: explain all of the globals set by the variable parsers][]
+
+These primitives may be considered low-level helper functions. They are rarely called from command execution functions to handle special cases, usually involving arrays. The low-level functions are combined in various ways in high-level helper functions that command execution functions use to create and find variables [TODO: what does each of these do with `LineIndex`?]:
+* `getVar()` - exactly the same as the original `getVar()`, but implemented as calls to the primitive methods.
+* `getNVar()` and `getSVar()`: like `getVar()`, but they return `false` if they do not find a variable of the correct type.
+* `getArrayVarForWrite()`: requires a new array name, undimensioned (empty brackets, "[]"), setting runtime errors if any required condition is not met. One form takes a type parameter (`true` if numeric is required). Finds the name but does *not* create an entry in the variable list.
+* `getArrayVarForRead()`: requires an existing array name, setting runtime errors if any required condition is not met.
+* `getNewFNVar()`: requires a new user-defined function name, setting a runtime error if it finds an existing user-defined function name.
+
+There are too many possible combinations to have helpers for all possibilities. For example, `executeDIM()` requires the name of an array that does not already exist, but it requires dimensions in the brackets. `executeSELECT()` requires a variable name that is either an existing array name, with empty brackets, or a numeric scalar (a LIST index). For these special one-time cases, the command execution functions call `getVar()` primitives directly.
+
+If you must write a command execution function with special requirements for its variables, you can either call the primitives directly or write a new helper. Either way, be careful. The `getVar()` primitives are very brittle. They are laced with special-case code, such as checks for user-defined function names in places you probably would not expect them, which you might omit or delete accidentally.
+
+In *very* rare cases you may need to refactor the existing primitives. If you touch these methods, be *very* careful, and test, test, test!!! (But if you can find a way to make them less fragile, go for it!)
+
+If an argument is a variable, it is probably intended to receive a value resulting from an operation. The command execution function must write the value into the variable. To understand how this is done, you must know how BASIC! stores variables. [TODO: is this explanation one of the earlier TODOs? If not, it should be.]
+
+[NOTE: This is subject to change. I am in the process of replacing VarNames and VarIndex with a hash map.]
+
+Variables are stored in lists. Variables are created at runtime -- the first time the interpreter sees a variable name, a variable of the correct name and type is created. As each variable is created, information about it is put on the relevant lists. Variables are referred to by their list indices: incrementing integers in chronological order.
+* `NumericVarValues`: a list of Double references. The Double objects contain the current values of *all* of the program's numeric variables. A numeric scalar is stored as a single element on this list. A numeric array is stored as a sequence of elements on this list.
+* `StringVarValues`: a list of String references. The String objects contain the current values of *all* of the program's string variables. A string scalar is stored as a single element on this list. An array of strings is stored as a sequence of elements on this list.
+* `ArrayTable`: a list of Bundle references. A Bundle object contains information about an array, including its dimensions, its starting point in `NumericVarValues` or `StringVarValues`, and its length (not its name or type).
+* `FunctionTable`: a list of Bundle references. A Bundle object contains information about a user-defined function.
+* `theLists`, `theListsType`, `theBundles`, `theStacks`, `theBundles`: these Java lists contain actual Java data structure objects representing BASIC! data structures, along with type information when needed.
+
+I've saved the two most important lists for last. `VarNames` is straightforward. `VarIndex` is tricky.
+* `VarNames`: a list of String references. The String objects contain the names of *all* of the variables created while executing the program. This includes numeric and string scalars, numeric and string arrays, and user-defined functions. It does *not* include lists, bundles, or stacks, which do not have names.
+* `VarIndex`: a list of Integer references. Each Integer object contains an index into one of the other lists: `NumericVarValues`, `StringVarValues`, `ArrayTable`, or `FunctionTable`. Which list is determined solely by the type of the variable name.
+
+`VarNames` and `VarIndex` are parallel. the `searchVar()` method searches for a variable name in `VarNames`. The index of the name in `VarNames` is also the index of the index in `VarIndex`.
+
+Example:
+
+    a = 5;
+    b = 6;
+    a$ = "abc"
+    ARRAY.LOAD a$[], "no", "pq", "rs"
+    b$ = "def"
+
+    NumericVarValues contains { 5, 6 }
+    StringVarValues contains { "abc", "no", "pq", "rs", "def" }
+    ArrayTable contains one Bundle: a 1D array, starts at StringVarValues index 1, length is 3
+    VarNames contains { "a", "b", "a$", "a$[", "b$" }
+    VarIndex contains { 0,   1,   0,    0,     4 }
+
+To execute the line `c$ = b$`, `executeLet()` calls `getVar()` to create a new variable name "c$". The name goes in as `VarNames` element 6, the value (intialized to 0) as `StringVarValues` element 5, and `VarIndex` element 6 is set to 5. The part `executeLet()` needs is the index into the value list, `StringVarValues`. One of the `getVar$()` primitives (`createNewScalar()`) supplies that by setting the "global" `theValueIndex` to 5. `executeLet()` saves that value in a local variable, `AssignToVarNumber`. (This is a bad name, it should not refer to `VarNumber` but to `theValueIndex`. It is historical, it probably comes from older code that read: `AssignToVarNumber = VarIndex.get(VarNumber);`.)
+
+Next, `executeLet()` finds the "=" and knows it needs to evaluate everything after the "=" as a string expression, so it calls the helper `getStringArg()`.
+
+The helper calls the string expression parser `evalStringExpression()`, which eventually calls the low-level variable parsing primitives. `parseVar()` finds the string "b$" and sets the flags:
+
+    VarIsNumeric = false; VarIsArray = false; VarIsFunction = false;
+    LineIndex = 5; // one past "b$" in the line as seen by the parser: "c$=b$\n"
+
+Then `searchVar()` searches `VarNames` and finds "b$" at index 4:
+    VarIsNew = false; VarNmber = 4;
+    theValueIndex = VarIndex.get(4); // sets theValueIndex to VarIndex element 4
+
+Given these "global" values:
+* if you want the variable name, use `VarNames.get(VarNumber)`
+* if you want the variable value, use `StringVarValues.get(VarIndex.get(theValueIndex))`
+* if you want to write the variable, use `StringVarValues.set(theValueIndex, newValue)`
+
+Of course, `executeLET()` doesn't care about all that. It called `getStringArg()`, which leaves the expression value in the "global" `StringConstant`. It is holding the value index of "c$" in `AssignToVarNumber`, so the code looks like this:
+
+    if (!getStringArg()) { return false; }
+    StringVarValues.set(AssignToVarNumber, StringConstant);
+
+### Command line parsing: expressions
 There are two different kinds of expressions: those that evaluate to a number (a numeric expression) and those that evaluate to a string (a string expression). Usually a command knows the type of each parameter, so it knows what kind of expression to look for. Some commands do not know. When PRINT starts parsing an expression, it can't tell if it is working on a numeric or string expression. It starts by calling the numeric expression parser, `evalNumericExpression()`. If that fails, it calls the string expression parser, `evalStringExpression()`.
 
-PRINT can check both types of expression because `evalNumericExpression()` does not advance `LineIndex` unless it successfully evaluates a complete numeric expression. This is common among methods that examine the programline. They typically advance `LineIndex` only if they find what they are looking for. As a programmer of command execution functions, you must always be aware when you call a parsing function what that function does to `LineIndex`.
-
-There are two levels of parsing help. Low-level functions examine or operate directly on characters in the line buffer. High-level functions operate on command parameters or groups of parameters, using low-level functions to do their work. There are very few high-level functions and they are rarely used -- this an area of BASIC! that needs some thought and planning.
+PRINT can check both types of expression because `evalNumericExpression()` does not advance `LineIndex` unless it successfully evaluates a complete numeric expression. This is common among methods that examine the program line. They typically advance `LineIndex` only if they find what they are looking for. As a programmer of command execution functions, you must always be aware when you call a parsing function what that function does to `LineIndex`.
 
 Low-level helpers:
 * `isEOL()`: `false` if `LineIndex` is out of bounds, or if it points to a newline, else `true`.
 * `checkEOL()`: `true` if `isEOL()` returns true; otherwise posts a runtime-error and returns `false`.
 * `isNext(char)`: `true` if there is another character on the line and it matches the expected character; bounds-checks `LineIndex`, and advances `LineIndex` only when returning `true`. This little method is surprisingly powerful, and because of its side-effects it can be tricky to use. Use it carefully, but do use it!
-* `evalStringExpression()`: not a helper, but the actual string expression parser. Usually, this should *not* be called directly. It leaves its result in the "global" String object `StringConstant`.
+* `evalStringExpression()`: not a helper, but the actual string expression parser. It leaves its result in the "global" String object `StringConstant`. Usually, this should *not* be called directly.
 * `getStringArg()`: a thin wrapper around `evalStringExpression()` that verifies that the string expression is not also a logical expression -- a logical expression is a numeric type, not a string type. It also checks if the result is `null` -- this was put in to catch a serious bug that (probably!) no longer exists. You should almost always use this method instead of invoking `evalStringExpression()` directly. Otherwise the tendency is to forget to check `SEisLE`.
-* `evalNumericExpression()`: not a helper, but the actual numeric expression parser. There is no harm in calling this directly. It leaves its result in the "global" Double object `EvalNumericExpressionValue`.
-* `getArgAsNum()`: a wrapper around `evalNumericExpression()` written specifically for the BASIC! `TIME()` function. You probably won't ever use it, but I include it here as an example of what can be done.
+* `evalNumericExpression()`: not a helper, but the actual numeric expression parser. It leaves its result in the "global" Double object `EvalNumericExpressionValue`. There is no harm in calling this directly.
+* `getArgAsNum()`: a wrapper around `evalNumericExpression()` written specifically for the BASIC! `TIME()` function. I include it here as an example of what can be done.
+* [TODO: is this list complete?]
 
-You may have noticed that I did not include `getVar()` or any of its derivatives, even though some command execution functions call them directly. This is usually to solve some very special parsing problem, usually involving arrays. The variable parsing code is a big subject that deserves a write-up of its own. I don't know at this point which will be first: will I write that document or change how arrays are implemented? Meanwhile, feel free to study the family of `getVar()` routines. Be aware that they are a work in progress, and they are fragile. Use them or extend them as you like. Even better, find a better implementation than what I have done so far. But if you touch them, test, test, test!!!
+There are very few high-level functions for expressions, and they are rarely used -- this an area of BASIC! that needs some thought and planning. Today, most of the high-level functions are dedicated to a set of related commands. For example, the SQL commands have these helpers
+* `getDbPtrArg(): checks if any databases are open, gets a numeric variable, and verifies that its value is in the range of the database list indices. The method sets runtime errors if any of these conditions are not met.
+* `getVarAndDbPtrArgs(int[])`: like `getDbPtrArg()`, but expects two numeric variables, the second of which is a database pointer.
 
-[TODO: terrible place to break, but I am time-constrained.]
+These examples demonstrate some of the reasons that there are so few high-level functions for expressions.
+* Most functions return boolean status values, with actual information returned as side-effects in "globals". If two numeric variables are required, fetching the second overwrites the values obtained fetching the first. The parameter of `getVarAndDbPtrArgs(int[])` is a two-element array used to return values to the caller. The method copies `theValueIndex` set by the variable parser for each of the two numeric parameters into the two array elements.
+* It is almost true to say that every command is a special case. These helpers can't be used by any non-SQL commands because they perform database operations, and they can set runtime errors specific to SQL problems.
+* The SQL commands that use these helpers take a numeric variable argument and use it as *input*. Strictly speaking, this could be considered a bug -- the database pointer should be an expression, not a variable. (However, if we decide to change it, using the helper saves us some work: changing the argument type in the helper changes it in several SQL commands.)
+
+I believe there are enough common combinations of command parameters to justify building a set of high-level helpers for expressions.
+
+[TODO: look up other high-level helpers; maybe they should be listed here.]
+[TODO: write more high-level helpers?]
 
 ### Command execution (state and resource management)
 
