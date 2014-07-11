@@ -5,8 +5,12 @@
 [Let's get started](#lets-get-started)<br>
 [Command keywords](#command-keywords)<br>
 [The formatter](the-formatter)<br>
-[Nested command groups - the Java way](#nested-command-groups---the-java-way)<br>
-[Command execution functions - Overview](#command-execution-functions---overview)<br>
+[The Command class](#the-command-class)<br>
+[Adding a top-level-command](#adding-a-top-level-command)<br>
+[Command groups](#command-groups)<br>
+[Adding a command to an existing group](#adding-a-command-to-an-existing-group)<br>
+[Adding a new command group](#adding-a-new-command-group)<br>
+[Command execution functions - overview](#command-execution-functions---overview)<br>
 [Return value (error management)](#return-value-error-management)<br>
 [Parsing the command line (parameter management)](#parsing-the-command-line-parameter-management)<br>
 [Command execution (state and resource management)](#command-execution-state-and-resource-management)<br>
@@ -197,7 +201,7 @@ and in the `Run` method `getKeywordLists()`, add the line
 
 If you are adding a new subgroup, remember that every subgroup has its own `_cmd[]` array, but all of the subgroups must be combined in their parent group's `_KW[]` array for the formatter.
 
-### Command execution functions - Overview
+### Command execution functions - overview
 
 Now you have all of the code in place to invoke your command execution function when the parser finds your command keyword. The next topic is how to write a command execution function. This is a Run member method that parses the command line to read command parameters, then operates on the parameters, the BASIC! state, and the Android system in some way that defines the functionality of the command.
 
